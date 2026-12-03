@@ -41,3 +41,13 @@ async def add_process_time_header(request: Request,call_next):
     response.headers["X-Process-Time-Ms"] = str(duartion_ms)
     return response
 
+@app.exception_handler(httpx.HTTPError)
+async def external_api_error_handler(request: Request,exc: httpx.HTTPError):
+    return JsonResponse(
+        status_code=Status.HTTP_505_BAD_GATEWAY,
+        content={"error": "Upstream weather service is temporaily unreachable."}
+
+    )
+
+
+
