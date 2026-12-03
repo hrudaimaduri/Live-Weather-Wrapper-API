@@ -45,9 +45,57 @@ async def add_process_time_header(request: Request,call_next):
 async def external_api_error_handler(request: Request,exc: httpx.HTTPError):
     return JsonResponse(
         status_code=Status.HTTP_505_BAD_GATEWAY,
-        content={"error": "Upstream weather service is temporaily unreachable."}
-
+        content={"error": "Upstream weather service is temporaily unreachable."},
     )
 
+def get_http_client(request: Request) -> httpx.AsyncClient:
+    return request.app.state.http_client
 
+@app.get("/health")
+def health_check: dict[str,str]={
+    return {"status":"healthy"}
+}
+
+@app.get("/weather/{city}",response_model=WeatherForecast)
+async def city_get_weather(
+    city: str,
+    client: httpx.AsyncClient = Depends(get_http_client)) -> WeatherForecast:
+    coords=CITY_COORD.get(city.lower())
+    if not coords:
+        raise HttpException(
+            status_code=Status.HTTP_404_NOT_FOUND,
+            detail=f"City '{city}' is not supported. Try: {', '.join(CITY_COORD)}"
+        )
+    lat,lon = coords
+    response await client.get(
+        weather_api_url,
+        params = {
+            "latitude": lat,
+            "longitude": lon,
+            "current": "temperature_2m,wind_speed_10m"
+        }
+    )
+    response.raise_for_status()
+    current = response.json()['current']
+
+    return WeatherForecast(
+        city=city.title(),
+        temperature=current["temperature_2m"],
+        wind_speed_kmh=current["wind_speed_10m"],
+    )
+
+@app.post(
+    "/favourites",
+    response_model=FavoriteCityResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+
+def add_favorite_city(payload: FavouriteCityRequest) -> FavouriteCityResponse:
+    new_item = FavouriteCityResponse(
+        id=len(SAVED_FAVOURITES) + 1,
+        city=payload.city.title(),
+        nickname=payload.nickname,
+    )
+    SAVED_FAVOURITES.append(new_item)
+    return new_item
 
